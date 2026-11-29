@@ -141,7 +141,7 @@ export async function chatFetch({ input, init, credential, renew }) {
         type: "provider_error",
         message:
           `OfficeAce（华为 MaaS）返回 HTTP ${finalStatus}：` +
-          `${finalText.slice(0, 200)}（${diagnose(finalStatus, renewal)}）`,
+          `${finalText.slice(0, 200)}（${diagnose(finalStatus, renewal, errorKindOf(finalText))}）`,
         provider_status: finalStatus,
         credential_rejected: isBasicCredentialRejection(finalStatus, finalText),
         renewal_outcome: renewal,
@@ -152,7 +152,21 @@ export async function chatFetch({ input, init, credential, renew }) {
 }
 
 /** 把失败变成用户能读懂的一句话 */
-function diagnose(status, renewal) {
+/**
+ * 上游错误里的 problem 类别。目前只有一种：`APIG.1009` —— 模型网关说
+ * 「AppKey or AppSecret is invalid」，而这条路走的是 Basic 模型密钥，与 OAuth/STS
+ * 登录态无关。issue #59 实测：登录刚成功、额度也读得出来，`/v2/models` 照样回它。
+ */
+export function errorKindOf(text) {
+  return /APIG\.1009/.test(String(text ?? "")) ? "bad-app-key" : ""
+}
+
+function diagnose(status, renewal, kind = "") {
+  // ⚠ 模型密钥（AppKey/AppSecret）被拒不是登录失效：重新登录解决不了，只会把
+  //   还在有效期内的登录态踢掉。issue #59（`APIG.1009`），这里与 models() 同一判据。
+  if (kind === "bad-app-key") {
+    return "模型密钥（AppKey）被拒，不是登录失效 —— 先确认账户积分/套餐是否还有效，仍有此错再重新登录一次以让云端重新下发密钥"
+  }
   if (status === 401 || status === 403) {
     if (renewal === "changed") return "续期后仍然是 401，请重新登录"
     if (renewal === "unchanged") return "凭据没变，重试无意义，请重新登录"

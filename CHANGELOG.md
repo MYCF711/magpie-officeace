@@ -1,3 +1,19 @@
+## 0.3.6 — 2026-11-29
+
+**修复续期后凭据没写回（#58）与 `APIG.1009` 被当成登录失效（#59）。**
+
+- **#58 续期后调用未定义的 `save()`**：`loader` 的 `renew` 与 `checkin` 的临期续期都调了 `save()`，
+  而这个函数在文件里根本不存在 —— 续期一成功，旧 refresh_token 已在服务端作废，新的一份却没交给
+  宿主，宿主手里留着作废的 token，下一次 `auth.refresh` 直接 `STS5.1806`，只能重新登录。
+  现在两处都走 `persistCredential()`（`client.auth.set`），并在 `refreshOnce` 的 `persist` 回调里
+  **STS 成功即刻**落盘，不等 modelInfo。签到的空 `catch` 也补上了日志。
+- **#59 `APIG.1009` 不再报 `signIn: "expired"`**：`/v2/models` 走的是 `modelAppKey:modelAppSecret`
+  Basic 认证，与 OAuth/STS 登录态无关。`fetchCatalog()` 现在保留响应正文与条目代码，`models()`
+  遇到 `APIG.1009` 只退回静态表、不再把账号标成「需要重新登录」。对话侧 `diagnose()` 同步改成
+  「模型密钥被拒，不是登录失效」。
+- 回归：`tests/maas.test.mjs` 新增 3 条 —— 续期成功必须有 `client.auth.set` 且带新 refresh_token；
+  `/v2/models` 401 `APIG.1009` 退回静态表且不抛 `signIn`。
+
 ## 0.3.5 — 2026-11-26
 
 **修复自动更新的孤儿锁与失败静默（issue #55）：更新子进程挂住或插件宿主重启后，锁永久留存、
