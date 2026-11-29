@@ -116,7 +116,16 @@ export async function fetchCatalog(cred) {
     headers: { Accept: "application/json", Authorization: basicAuthorization(cred), "User-Agent": UA },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
-  if (!r.ok) throw new Error(`OfficeAce 目录读取失败：HTTP ${r.status}`)
+  if (!r.ok) {
+    // ⚠ 保留响应正文里的条目代码：401 不等于登录失效。`APIG.1009` 是模型网关说
+    //   「AppKey or AppSecret is invalid」，登录（STS）本身可能是好的，见 issue #59。
+    const detail = await r.text().catch(() => "")
+    throw Object.assign(new Error(`OfficeAce 目录读取失败：HTTP ${r.status}${detail.trim() === "" ? "" : `：${detail.trim().slice(0, 200)}`}`), {
+      status: r.status,
+      body: detail,
+      kind: /APIG\.1009/.test(detail) ? "bad-app-key" : "",
+    })
+  }
 
   const body = await r.json()
   const rows = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : []

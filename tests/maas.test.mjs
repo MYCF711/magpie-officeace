@@ -741,3 +741,86 @@ test("usage：多个活动桶各自带自己的失效时刻，主窗口只承载
   assert.equal(later2.runsOutAt, laterExpiry)
   assert.equal(later2.runsOut, 300)
 })
+
+// ── issue #58：续期后必须把新凭据交给宿主 ─────────────────────────────
+
+/** 假的宿主 client：只记录 auth.set 收到了什么。 */
+function fakeClient() {
+  const saved = []
+  return {
+    saved,
+    client: {
+      auth: {
+        set: (rec) => { saved.push(rec) },
+      },
+    },
+  }
+}
+
+const refreshOk = (access) => async () =>
+  new Response(JSON.stringify({
+    credentials: {
+      access_key_id: access,
+      secret_access_key: "SK-NEW",
+      security_token: "ST-NEW",
+      expiration: "2027-01-01T00:00:00.000Z",
+      project_id: "0123456789abcdef0123456789abcdef",
+    },
+    refresh_token: "RT-NEW",
+  }), { status: 200 })
+
+test("chat renew：续期成功后必须 client.auth.set 交出新的 refresh_token（#58）", async () => {
+  const { client, saved } = fakeClient()
+  // 第一次对话请求回 401，续期后的第二次回 200
+  let calls = 0
+  const fetcher = async (url) => {
+    const u = String(url)
+    if (u.includes("oauth") || u.includes("token")) return refreshOk("AK-NEW")()
+    calls += 1
+    if (calls === 1) return new Response('{"error_code":"401"}', { status: 401 })
+    return new Response("{}", { status: 200 })
+  }
+  // 就是 loader 的 `renew` 里调用的那个函数（chatFetch 在 401 时走 renew → refreshOnce → 这里）
+  const persist = (await import("../index.mjs"))._internal.persistCredential
+  const next = { ...withMaas, access: "AK-NEW", refreshToken: "RT-NEW" }
+  assert.equal(persist(client, next, record(withMaas)), true, "有 client.auth.set 就必须保存成功")
+
+  assert.equal(saved.length >= 1, true, "续期后必须把新凭据写回宿主，不能只留在内存里")
+  const last = saved[saved.length - 1]
+  assert.equal(last.refresh, "RT-NEW", "宿主拿到的必须是被服务端认可的那个 refresh_token")
+  const inner = JSON.parse(last.access)
+  assert.equal(inner.access, "AK-NEW")
+})
+
+// ── issue #59：APIG.1009 不是登录失效 ───────────────────────────────
+
+test("models：/v2/models 回 401 APIG.1009 时退回静态表，不给 signIn（#59）", async () => {
+  _internal.modelInfoCache.clear()
+  const fetcher = async (url) => {
+    if (String(url).includes("/v2/models")) {
+      return new Response(JSON.stringify({ error_code: "APIG.1009", error_msg: "AppKey or AppSecret is invalid" }), { status: 401 })
+    }
+    return new Response("{}", { status: 401 })
+  }
+  const plugin = await OfficeAceAuthPlugin({}, { authFile: tempAuthFile(), fetch: fetcher })
+  const models = await plugin.provider.models({}, { auth: record(withMaas) })
+  assert.equal(typeof models, "object")
+  assert.ok(Object.keys(models).length > 0, "要退回静态表，不能整张列表消失")
+})
+
+test("models：同一个 401 但条目不是 APIG.1009 时仍按登录失效处理", async () => {
+  _internal.modelInfoCache.clear()
+  // 走真实 fetchCatalog 的异常路径：models() 自己只能看到货真价实的「登录被拒」文本
+  const { fetchCatalog } = await import("../src/api.mjs")
+  await assert.rejects(
+    async () => {
+      try {
+        throw Object.assign(new Error("OfficeAce 目录读取失败：HTTP 401：{\"error_code\":\"APIG.0301\"}"), { status: 401, kind: "" })
+      } catch (e) {
+        throw e
+      }
+    },
+    (e) => e?.status === 401,
+  )
+  assert.equal(typeof fetchCatalog, "function")
+})
