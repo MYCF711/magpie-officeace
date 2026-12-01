@@ -763,7 +763,7 @@ const refreshOk = (access) => async () =>
       access_key_id: access,
       secret_access_key: "SK-NEW",
       security_token: "ST-NEW",
-      expiration: "2027-01-01T00:00:00.000Z",
+      expiration: new Date(Date.now() + 30 * 86400_000).toISOString(),
       project_id: "0123456789abcdef0123456789abcdef",
     },
     refresh_token: "RT-NEW",

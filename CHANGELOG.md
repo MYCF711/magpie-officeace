@@ -1,3 +1,19 @@
+## 0.3.7 — 2026-12-01
+
+**修复对象形式 `tool_choice` 一律 400（issue #61）：Responses API 的调用方在「必须调用某个工具」时下发的就是这个形状，而码道路由只接受字符串形式 —— 整轮被拒，还被映射成 502 交给 magpie 做 failover，一路重试到预算耗尽（报告人实测 28 次、每次 1m40s–3m）。**
+
+- **`sanitizeUnsupportedParams()` 把对象形式的 `tool_choice` 折成 `"required"`**：这是上游唯一接受、
+  且保住「必须调工具」语义的形式。实测（`speed`，用不需要工具的提示词）：`"auto"` 直接作答、
+  **不调用**工具；`"required"` 强制调用、`tool_calls=1`；legacy `function_call: {name}` 回 200
+  但被**静默忽略**。
+- **同时丢弃对象形式的 legacy `function_call`**：它既然被忽略，留着只会让调用方以为工具被强制了。
+- 位置在 `shortenToolNames()` 之后（`prepareChatBody` 原有顺序）：工具名截断先跑完，再把整个
+  `tool_choice` 折成字符串，两条逻辑互不打架。
+- 顺带修一条时间炸弹测试：`tests/trial-auto.test.mjs` 里写死的 `expired_time: 2026-11-30`
+  到期后会让两条断言与代码无关地变红（本机 2026-12-01 起已经红了，`main` 上同样 2 fail）。
+- 定位与取舍依据来自 [@ywolang000](https://github.com/ywolang000) 在 #61 里的实测矩阵
+  （五模型同码、`"required"` 强制调用而 `"auto"` 不调、转换必须排在 `shortenToolNames` 之后）。
+
 ## 0.3.6 — 2026-11-29
 
 **修复续期后凭据没写回（#58）与 `APIG.1009` 被当成登录失效（#59）。**
