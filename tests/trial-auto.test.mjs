@@ -15,11 +15,15 @@ const cred = {
   user_phone: "138****8000",
 }
 
+const DAY = 24 * 3600_000
+
+// ⚠ 时间写死会变成定时炸弹：原值 `expired_time: 2026-11-30` 在到期那天之后，
+//   下面两条断言（claimed / present）就变成红灯，与代码是否正确无关。
 const trialSku = {
   sku_code: "officeace.personal.package.trial",
   sku_name: "个人体验版",
-  effective_time: "2026-10-31T14:22:41.586Z",
-  expired_time: "2026-11-30T14:22:41.586Z",
+  effective_time: new Date(Date.now() - DAY).toISOString(),
+  expired_time: new Date(Date.now() + 30 * DAY).toISOString(),
 }
 
 test("缺 trial → 先读两次确认，再下一单，再读确认生效", async () => {

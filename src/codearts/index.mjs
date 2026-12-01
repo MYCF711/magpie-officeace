@@ -1109,6 +1109,15 @@ function contentParts(content) {
  *   meaning, so it goes as that string; an empty or multi-item array cannot be
  *   expressed and is dropped. (The non-streaming fold path already loses
  *   `seed` server-side, so callers rarely rely on either.)
+ * - `tool_choice` is taken only as a string. The object form — what a
+ *   Responses-API caller sends when it must call one named tool — answers the
+ *   same generic 400 on every model (issue #61: `speed`, `GLM-5.2`,
+ *   `glm-5.3-flash`, `deepseek-v4.1-flash-1017`, `kimi-k3` all reject it while
+ *   `"auto"` and `"required"` answer 200). `"required"` is the accepted form
+ *   that keeps the caller's meaning: measured on `speed` with a prompt that
+ *   needs no tool, `"auto"` answers text and `"required"` answers
+ *   `tool_calls=1`. The legacy `function_call` object is accepted but silently
+ *   ignored upstream, so it is dropped rather than trusted.
  */
 function sanitizeUnsupportedParams(body) {
   if (body.seed !== undefined && !SEED_ALLOWED.has(body.seed)) delete body.seed
@@ -1116,6 +1125,8 @@ function sanitizeUnsupportedParams(body) {
     if (body.stop.length === 1 && typeof body.stop[0] === "string") body.stop = body.stop[0]
     else delete body.stop
   }
+  if (body.tool_choice && typeof body.tool_choice === "object") body.tool_choice = "required"
+  if (body.function_call && typeof body.function_call === "object") delete body.function_call
 }
 
 // ---- tool names over the gateway's limit (#432) -----------------------------

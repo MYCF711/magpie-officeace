@@ -1130,6 +1130,43 @@ test("an empty first snapshot keeps the reader waiting, and a later one is the a
   assert.equal((await res.json()).choices[0].message.content, "hi")
 })
 
+// ---- tool_choice goes only as a string (#61) -------------------------------
+
+test("an object tool_choice goes as \"required\": the only accepted form that still forces a call", () => {
+  // What a Responses-API caller sends when it must call one named tool.
+  const body = {
+    model: "speed",
+    tools: [toolOf("shell")],
+    tool_choice: { type: "function", function: { name: "shell" } },
+    messages: [{ role: "user", content: "hi" }],
+  }
+  const { body: sent } = x.prepareChatBody(structuredClone(body))
+  // 每一族模型都拒这个形状（InferHub.001001005.400），不是某个模型的问题。
+  assert.equal(sent.tool_choice, "required")
+  assert.equal(sent.tools[0].function.name, "shell", "工具本身原样")
+})
+
+test("a string tool_choice is left exactly as the caller sent it", () => {
+  for (const v of ["auto", "none", "required"]) {
+    const { body: sent } = x.prepareChatBody({
+      model: "speed",
+      tool_choice: v,
+      messages: [{ role: "user", content: "hi" }],
+    })
+    assert.equal(sent.tool_choice, v, `${v} 本来就是上游接受的形式，不该被改`)
+  }
+})
+
+test("a legacy function_call object is dropped rather than forwarded", () => {
+  const { body: sent } = x.prepareChatBody({
+    model: "speed",
+    function_call: { name: "shell" },
+    messages: [{ role: "user", content: "hi" }],
+  })
+  // 上游对它的回答是 200 —— 但工具根本没被调用，留着只会骗调用方。
+  assert.equal("function_call" in sent, false)
+})
+
 // ---- tool names over CodeArts' 64 characters (#432) -------------------------
 
 // The reporter's tool, word for word: ZCode's android emulator MCP, 71 long.
@@ -1155,7 +1192,9 @@ test("a tool name over 64 goes cut to 64: its first 55, _ and 8 hex of its SHA-2
   assert.equal(cut.length, 64)
   assert.equal(sent.tools[0].function.name, cut)
   assert.equal(sent.tools[1].function.name, "read")
-  assert.equal(sent.tool_choice.function.name, cut)
+  // The object form never reaches the gateway (#61): it goes as "required", and
+  // the name inside it has nothing left to carry.
+  assert.equal(sent.tool_choice, "required")
   assert.equal(sent.messages[1].tool_calls[0].function.name, cut)
   assert.equal(sent.messages[2].name, cut)
   assert.deepEqual([...names], [[cut, ANDROID_TOOL]])
