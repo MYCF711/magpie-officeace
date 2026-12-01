@@ -11,6 +11,8 @@
   `tool_choice` 折成字符串，两条逻辑互不打架。
 - 顺带修一条时间炸弹测试：`tests/trial-auto.test.mjs` 里写死的 `expired_time: 2026-11-30`
   到期后会让两条断言与代码无关地变红（本机 2026-12-01 起已经红了，`main` 上同样 2 fail）。
+- 定位与取舍依据来自 [@ywolang000](https://github.com/ywolang000) 在 #61 里的实测矩阵
+  （五模型同码、`"required"` 强制调用而 `"auto"` 不调、转换必须排在 `shortenToolNames` 之后）。
 
 ## 0.3.6 — 2026-11-29
 
