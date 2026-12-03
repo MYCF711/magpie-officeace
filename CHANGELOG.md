@@ -1,3 +1,16 @@
+## 0.3.8 — 2026-12-03
+
+**修复 0.3.6 起「续期成功却没落盘」：`persistCredential` 传的是扁平对象，而宿主只认 OpenCode SDK 的 `{ path: { id }, body }` —— 新凭据一个字节都没存，下一次 `auth.refresh` 照样 `STS5.1806`，用户只能重新登录。**
+
+- **调用形状**：`client.auth.set({ path: { id: "officeace" }, body })`。`host.js` 的 `makeClient`
+  用 `opts?.path?.id ?? opts?.id ?? opts?.providerID` 取 key、`opts?.body ?? opts?.auth` 取记录，
+  **两个都拿不到就什么都不做，仍然回 `{ data: true }`** —— 所以 0.3.6/0.3.7 既不报错也没有日志，
+  看上去像保存成功了。同包的 `src/codearts` 一直用的是正确形状。
+- **异步失败要接住**：`auth.set` 返回 Promise，原来的 `try/catch` 只拦同步异常。
+- **测试的假宿主改成照宿主规矩办事**：拿不到 `path.id`/`body` 就不记录。这条改动让 #58 的测试
+  在错误实现下真的会红 —— 已验证回退成扁平形状时 `chat renew` 那条立刻失败。
+- 贡献者 [@cy078891](https://github.com/cy078891) 定位并提交（PR #63），附 magpie 宿主源码依据。
+
 ## 0.3.7 — 2026-12-01
 
 **修复对象形式 `tool_choice` 一律 400（issue #61）：Responses API 的调用方在「必须调用某个工具」时下发的就是这个形状，而码道路由只接受字符串形式 —— 整轮被拒，还被映射成 502 交给 magpie 做 failover，一路重试到预算耗尽（报告人实测 28 次、每次 1m40s–3m）。**
