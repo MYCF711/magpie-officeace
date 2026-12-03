@@ -744,14 +744,29 @@ test("usage：多个活动桶各自带自己的失效时刻，主窗口只承载
 
 // ── issue #58：续期后必须把新凭据交给宿主 ─────────────────────────────
 
-/** 假的宿主 client：只记录 auth.set 收到了什么。 */
+/**
+ * 假的宿主 client，照 magpie 插件宿主（以及 OpenCode SDK）的规矩办事：
+ * `auth.set({ path: { id }, body })` —— 拿不到 `path.id` 或 `body` 就什么都不存，
+ * 但照样回 `{ data: true }`。原来的假宿主什么形状都收，扁平的 `auth.set({type, access, …})`
+ * 在测试里「存上了」，到 magpie 里却一个字节都没落盘。
+ */
 function fakeClient() {
   const saved = []
+  const ids = []
   return {
     saved,
+    ids,
     client: {
       auth: {
-        set: (rec) => { saved.push(rec) },
+        set: async (opts) => {
+          const id = opts?.path?.id
+          const body = opts?.body
+          if (typeof id === "string" && body && typeof body === "object") {
+            ids.push(id)
+            saved.push(body)
+          }
+          return { data: true }
+        },
       },
     },
   }
@@ -770,7 +785,7 @@ const refreshOk = (access) => async () =>
   }), { status: 200 })
 
 test("chat renew：续期成功后必须 client.auth.set 交出新的 refresh_token（#58）", async () => {
-  const { client, saved } = fakeClient()
+  const { client, saved, ids } = fakeClient()
   // 第一次对话请求回 401，续期后的第二次回 200
   let calls = 0
   const fetcher = async (url) => {
@@ -787,9 +802,20 @@ test("chat renew：续期成功后必须 client.auth.set 交出新的 refresh_to
 
   assert.equal(saved.length >= 1, true, "续期后必须把新凭据写回宿主，不能只留在内存里")
   const last = saved[saved.length - 1]
+  assert.equal(ids[ids.length - 1], "officeace", "必须按 OpenCode 的形状 { path: { id }, body } 交给宿主")
   assert.equal(last.refresh, "RT-NEW", "宿主拿到的必须是被服务端认可的那个 refresh_token")
   const inner = JSON.parse(last.access)
   assert.equal(inner.access, "AK-NEW")
+})
+
+test("persistCredential：宿主的 auth.set 异步失败时要记一条 warn，不能变成未处理的 rejection", async () => {
+  const persist = (await import("../index.mjs"))._internal.persistCredential
+  const logs = []
+  const client = { auth: { set: async () => { throw new Error("disk full") } } }
+  const next = { ...withMaas, access: "AK-NEW", refreshToken: "RT-NEW" }
+  persist(client, next, record(withMaas), (msg, level) => logs.push([level, msg]))
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(logs.some(([level, msg]) => level === "warn" && msg.includes("disk full")), true)
 })
 
 // ── issue #59：APIG.1009 不是登录失效 ───────────────────────────────

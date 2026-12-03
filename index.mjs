@@ -290,13 +290,21 @@ function persistCredential(client, cred, previous, log = () => {}) {
       ...cred,
       ...(previous?.user_phone && !cred.user_phone ? { user_phone: previous.user_phone } : {}),
     }
-    client.auth.set({
+    const body = {
       type: "oauth",
       access: JSON.stringify(merged),
       refresh: merged.refreshToken ?? previous?.refresh ?? "",
       expires: Date.parse(merged.expiresAt ?? "") || Date.now() + 3600_000,
       ...accountIdentityOf(merged),
-    })
+    }
+    // OpenCode SDK 的形状：auth.set({ path: { id }, body })。magpie 的插件宿主拿不到
+    // `path.id` 就什么都不存、照样回 { data: true } —— 0.3.6 传的是扁平的 body，
+    // 续期成功、旧 refresh_token 作废，新的一份却没落盘，下一次 auth.refresh 还是
+    // STS5.1806。码道那边（src/codearts）一直是这个形状。
+    // auth.set 是异步的：失败要接住，否则外面的 try/catch 拦不到，成了未处理的 rejection。
+    Promise.resolve(client.auth.set({ path: { id: PROVIDER }, body })).catch((e) =>
+      log(`续期后保存凭据失败：${e?.message ?? e}`, "warn"),
+    )
     return true
   } catch (e) {
     // 保存失败也不是致命的：宿主还能用手里那份撑到它自己续期，但要让这件事可查
