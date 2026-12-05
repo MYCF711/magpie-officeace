@@ -1167,6 +1167,45 @@ test("a legacy function_call object is dropped rather than forwarded", () => {
   assert.equal("function_call" in sent, false)
 })
 
+// ---- tool_stream: GLM holds tool arguments otherwise (#54) ------------------
+
+test("有 tools 时默认带上 tool_stream:true —— GLM 否则整段缓冲，撞网关 60s 空闲超时", () => {
+  const { body: sent } = x.prepareChatBody({
+    model: "glm-5.3-flash",
+    tools: [toolOf("write_file")],
+    messages: [{ role: "user", content: "写个文件" }],
+  })
+  // 实测 600 行：不带时最大静默 43.3s / 67 块；带上 1.0s / 3630 块。
+  assert.equal(sent.tool_stream, true)
+})
+
+test("没有 tools 时不加 tool_stream（没有工具它没有意义）", () => {
+  const { body: sent } = x.prepareChatBody({
+    model: "glm-5.3-flash",
+    messages: [{ role: "user", content: "2+2" }],
+  })
+  assert.equal("tool_stream" in sent, false)
+})
+
+test("调用方自己声明了 tool_stream 就不覆盖（关掉是有效诉求）", () => {
+  const { body: sent } = x.prepareChatBody({
+    model: "glm-5.3-flash",
+    tools: [toolOf("write_file")],
+    tool_stream: false,
+    messages: [{ role: "user", content: "写个文件" }],
+  })
+  assert.equal(sent.tool_stream, false)
+})
+
+test("legacy functions[] 也算有工具", () => {
+  const { body: sent } = x.prepareChatBody({
+    model: "glm-5.3-flash",
+    functions: [{ name: "read_file", parameters: { type: "object", properties: {} } }],
+    messages: [{ role: "user", content: "读文件" }],
+  })
+  assert.equal(sent.tool_stream, true)
+})
+
 // ---- tool names over CodeArts' 64 characters (#432) -------------------------
 
 // The reporter's tool, word for word: ZCode's android emulator MCP, 71 long.

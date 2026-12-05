@@ -1118,6 +1118,18 @@ function contentParts(content) {
  *   needs no tool, `"auto"` answers text and `"required"` answers
  *   `tool_calls=1`. The legacy `function_call` object is accepted but silently
  *   ignored upstream, so it is dropped rather than trusted.
+ * - `tool_stream` is set to true whenever the request offers tools. GLM-5.x
+ *   holds `delta.tool_calls` until the whole argument string is generated and
+ *   sends nothing meanwhile: measured 2026-12-05 on `glm-5.3-flash`, a 600-line
+ *   write_file call left the socket silent for 43.3 s, which the gateway's
+ *   ~60 s idle timeout cuts (`connection lost mid-reply`, ECONNRESET while the
+ *   upstream status is 200 — issue #54, reported against another plugin but
+ *   true here too). With `tool_stream: true` the same request streams the
+ *   arguments chunk by chunk: the longest gap falls to 1.0 s, 67 → 3630
+ *   chunks, and the call finishes sooner (46.7 s → 41.5 s). Probed on all
+ *   five GLM/Kimi/Pangu/bare-deepseek models: 200 either way, and a
+ *   non-streaming (folded) call still yields complete, parseable arguments
+ *   (3617 B both with and without it), so this is a pure win.
  */
 function sanitizeUnsupportedParams(body) {
   if (body.seed !== undefined && !SEED_ALLOWED.has(body.seed)) delete body.seed
@@ -1127,6 +1139,10 @@ function sanitizeUnsupportedParams(body) {
   }
   if (body.tool_choice && typeof body.tool_choice === "object") body.tool_choice = "required"
   if (body.function_call && typeof body.function_call === "object") delete body.function_call
+  // Only when tools are offered: the flag means nothing without them, and a
+  // caller that set it false on a tool call wants the buffered form back.
+  const tools = Array.isArray(body.tools) ? body.tools : Array.isArray(body.functions) ? body.functions : null
+  if (tools && tools.length > 0 && body.tool_stream === undefined) body.tool_stream = true
 }
 
 // ---- tool names over the gateway's limit (#432) -----------------------------
